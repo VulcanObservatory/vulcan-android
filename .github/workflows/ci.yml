@@ -118,6 +118,11 @@ jobs:
           cp android-universal-apk/release/app-release.apk dist/vulcan-android-release.apk
           cp android-release-aab/app-release.aab dist/vulcan-android.aab
           ls -la dist/
+          echo "### SHA-256 dos arquivos publicados" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum dist/* >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum dist/*
 
       - name: Attach to the master repo's rolling "apps" release
         env:

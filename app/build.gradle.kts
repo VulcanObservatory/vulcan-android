@@ -19,6 +19,17 @@ android {
         resourceConfigurations += listOf("pt", "en")
     }
 
+    // The debug key is also the release key until Play signing exists. Sign with
+    // every scheme the device may ask for: a v2-only APK is refused by some
+    // older ROMs and by some installers.
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
