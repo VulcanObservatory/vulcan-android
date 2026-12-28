@@ -1,5 +1,26 @@
+# Gradle
 .gradle/
 build/
+app/build/
+
+# Local build/toolchain artifacts — builds happen on CI only (see AGENTS.md)
 local.properties
-*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
 .idea/
+*.iml
+*.iws
+*.ipr
+.DS_Store
+
+# Secrets — never commit
+*.jks
+*.keystore
+keystore.properties
+/secrets/
+
+# Logs
+*.log
