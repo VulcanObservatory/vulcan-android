@@ -1,0 +1,138 @@
+name: CI
+
+# Vulcão — Android app.
+# The app is ONLY built and tested here, on CI. Every push to main and every pull
+# request must compile and pass the unit tests before merge.
+#
+# Jobs:
+#   build    → universal APK (all ABIs) + AAB + JVM unit tests, uploaded as artifacts
+#   publish  → re-publishes the raw .apk/.aab files into the master repo's rolling
+#              "apps" release, so users download real files and not zip-wrapped artifacts
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  repository_dispatch:
+    types: [vulcan-master-updated]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Android — build + unit tests (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.11.1 (CI is the single build surface)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Accept Android SDK licenses
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - name: Debug keystore (release is debug-signed so the APK installs)
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair \
+            -keystore ~/.android/debug.keystore -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Compile debug + release + bundle
+        run: |
+          gradle --stacktrace \
+            -PappVersionCode="${{ github.run_number }}" \
+            -PappVersionName="1.0.${{ github.run_number }}" \
+            :app:assembleDebug :app:assembleRelease :app:bundleRelease
+
+      - name: Unit tests
+        run: gradle --stacktrace -PappVersionCode="${{ github.run_number }}" :app:testDebugUnitTest
+
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-unit-test-results
+          path: app/build/reports/tests/testDebugUnitTest/
+
+      - name: Upload universal APK (all ABIs — no splits configured)
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: android-universal-apk
+          if-no-files-found: error
+          path: app/build/outputs/apk/**/*.apk
+
+      - name: Upload release AAB
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: android-release-aab
+          if-no-files-found: error
+          path: app/build/outputs/bundle/release/*.aab
+
+  publish:
+    name: Publish APK + AAB to the master repo
+    # Actions artifacts are always zip-wrapped on download. This job re-publishes
+    # the raw binaries into the Vulcan master repo's rolling "apps" pre-release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'repository_dispatch')
+    permissions:
+      contents: read
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "{android-universal-apk,android-release-aab}"
+
+      - name: Stage real files with proper names
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp android-universal-apk/debug/app-debug.apk dist/vulcan-android-debug.apk
+          cp android-universal-apk/release/app-release.apk dist/vulcan-android-release.apk
+          cp android-release-aab/app-release.aab dist/vulcan-android.aab
+          ls -la dist/
+
+      - name: Attach to the master repo's rolling "apps" release
+        env:
+          GH_TOKEN: ${{ secrets.MASTER_REPO_TOKEN }}
+          MASTER: ${{ vars.VULCAN_MASTER_REPO || 'VulcanObservatory/Vulcan-Observatory' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "MASTER_REPO_TOKEN is not set in this repository; skipping publish." >&2
+            exit 1
+          fi
+          if ! gh release view apps -R "$MASTER" > /dev/null 2>&1; then
+            gh release create apps -R "$MASTER" --prerelease \
+              --title "Apps (rolling builds)" \
+              --notes "Rolling builds of the Vulcão apps for every platform. Real files, not zips: APK (release is debug-signed and installs directly), AAB for Play upload, unsigned IPA, macOS dmg, Windows installer and portable exe, Linux AppImage and deb."
+          fi
+          gh release upload apps dist/vulcan-android-debug.apk dist/vulcan-android-release.apk dist/vulcan-android.aab -R "$MASTER" --clobber
+          gh release view apps -R "$MASTER" --json assets --jq '.assets[] | .name + " (" + (.size|tostring) + " bytes)"'
