@@ -24,3 +24,6 @@ keystore.properties
 
 # Logs
 *.log
+
+# Site copy embedded at build time (never committed)
+app/src/main/assets/site/

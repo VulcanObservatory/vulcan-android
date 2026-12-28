@@ -1,7 +1,10 @@
 package org.vulcao.app.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.view.KeyEvent
@@ -9,6 +12,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -30,7 +34,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.vulcao.app.OfflineSite
 import org.vulcao.app.VulcanUrls
+
+/** True when the device has a usable connection right now. */
+private fun isOnline(context: Context): Boolean {
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return true
+    val network = manager.activeNetwork ?: return false
+    val caps = manager.getNetworkCapabilities(network) ?: return false
+    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
 
 /** Plain holder so the Compose tree never writes state during composition. */
 private class WebViewHolder {
@@ -46,6 +60,8 @@ private class WebViewHolder {
 fun VulcanScreen(startUrl: String?) {
     val holder = remember { WebViewHolder() }
     var canGoBack by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val hasOfflineCopy = remember { OfflineSite.isAvailable(context) }
 
     BackHandler(enabled = canGoBack) {
         holder.web?.goBack()
@@ -59,6 +75,7 @@ fun VulcanScreen(startUrl: String?) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
+                val assetLoader = OfflineSite.assetLoader(ctx)
                 WebView(ctx).apply {
                     setBackgroundColor(AndroidColor.parseColor("#08080A"))
                     settings.apply {
@@ -71,6 +88,11 @@ fun VulcanScreen(startUrl: String?) {
                         userAgentString = "$userAgentString VulcanApp/1.0"
                     }
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView,
+                            request: WebResourceRequest
+                        ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView,
                             request: WebResourceRequest
@@ -97,7 +119,13 @@ fun VulcanScreen(startUrl: String?) {
                             error: WebResourceError
                         ) {
                             if (request.isForMainFrame) {
-                                view.loadUrl("file:///android_asset/offline.html")
+                                // Live site unreachable: fall back to the copy
+                                // that ships inside the APK.
+                                if (hasOfflineCopy) {
+                                    view.loadUrl(OfflineSite.START_URL)
+                                } else {
+                                    view.loadUrl("file:///android_asset/offline.html")
+                                }
                             }
                         }
                     }
@@ -113,7 +141,12 @@ fun VulcanScreen(startUrl: String?) {
                             false
                         }
                     }
-                    loadUrl(startUrl ?: VulcanUrls.HOME)
+                    val start = startUrl ?: if (isOnline(ctx) || !hasOfflineCopy) {
+                        VulcanUrls.HOME
+                    } else {
+                        OfflineSite.START_URL
+                    }
+                    loadUrl(start)
                     holder.web = this
                 }
             }
