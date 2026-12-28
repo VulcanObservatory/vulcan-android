@@ -180,7 +180,7 @@ jobs:
             adb install -r dist/release/app-release.apk
             adb shell pm list packages | grep org.vulcao.app
             adb shell am start -W -n org.vulcao.app/.MainActivity
-            sleep 25
+            sleep 45
             adb shell dumpsys activity activities | grep -i mResumedActivity || true
             adb exec-out screencap -p > emulator-online.png
             adb shell svc wifi disable || true
@@ -189,7 +189,7 @@ jobs:
             adb shell am start -W -n org.vulcao.app/.MainActivity
             # The bundled copy boots a whole Nuxt app; give it time to leave the
             # site's loading overlay before the screenshot.
-            sleep 35
+            sleep 40
             adb exec-out screencap -p > emulator-offline.png
 
       - name: Upload the emulator screenshots
