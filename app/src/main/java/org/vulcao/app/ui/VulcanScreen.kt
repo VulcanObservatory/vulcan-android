@@ -155,8 +155,8 @@ fun VulcanScreen(startUrl: String?) {
         IconButton(
             onClick = { holder.web?.reload() },
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 24.dp, end = 12.dp)
+                .align(Alignment.BottomEnd)
+                .padding(bottom = 88.dp, end = 12.dp)
                 .size(40.dp),
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = Color(0x33FFFFFF),
