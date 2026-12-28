@@ -183,6 +183,11 @@ jobs:
             sleep 45
             adb shell dumpsys activity activities | grep -i mResumedActivity || true
             adb exec-out screencap -p > emulator-online.png
+            # A fresh profile gets the site's own 5-step onboarding; skip it so
+            # the print shows the home header, which is what we are checking.
+            adb shell input tap 916 733 || true
+            sleep 5
+            adb exec-out screencap -p > emulator-online-home.png
             adb shell svc wifi disable || true
             adb shell svc data disable || true
             adb shell am force-stop org.vulcao.app
