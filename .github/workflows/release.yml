@@ -49,13 +49,24 @@ jobs:
           # The offline copy carries text, layout and images. Video and audio
           # need a connection anyway, and shipping them would take the APK past
           # 300 MB, so they are pruned, then anything else over 2 MB.
+          # Media and editions are dropped: video, audio, the Jornal PDFs (95 MB
+          # on their own) and zips all need a connection to be worth anything.
           find "$SITE" -type f \( -name '*.mp4' -o -name '*.webm' -o -name '*.mov' \
-            -o -name '*.m4v' -o -name '*.mp3' -o -name '*.wav' -o -name '*.ogg' \) -delete
-          find "$SITE" -type f -size +2M -delete
+            -o -name '*.m4v' -o -name '*.mp3' -o -name '*.wav' -o -name '*.ogg' \
+            -o -name '*.pdf' -o -name '*.zip' -o -name '*.gz' \) -delete
+          # Then trim the biggest remaining files until the copy fits, never
+          # touching the code that makes the app work.
+          while [ "$(du -sm "$SITE" | cut -f1)" -gt 60 ]; do
+            big=$(find "$SITE" -type f ! -name '*.html' ! -name '*.js' ! -name '*.css' \
+              ! -name '*.json' -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+            [ -n "$big" ] || break
+            rm -f "$big"
+          done
           du -sh "$SITE"
           echo "pages: $(find "$SITE" -name index.html | wc -l)"
           size_mb=$(du -sm "$SITE" | cut -f1)
-          if [ "$size_mb" -gt 120 ]; then
+          echo "offline copy: ${size_mb} MB"
+          if [ "$size_mb" -gt 80 ]; then
             echo "offline copy is ${size_mb} MB, too large to embed" >&2
             exit 1
           fi
