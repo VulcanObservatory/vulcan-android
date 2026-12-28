@@ -57,32 +57,22 @@ jobs:
           SITE="$GITHUB_WORKSPACE/app/src/main/assets/site"
           rm -rf "$SITE"
           mkdir -p "$SITE"
-          cp -R .output/public/. "$SITE/"
 
-          # Media and editions are dropped: video, audio, the Jornal PDFs (95 MB
-          # on their own) and archives all need a connection to be worth anything.
-          find "$SITE" -type f \( -name '*.mp4' -o -name '*.webm' -o -name '*.mov' \
-            -o -name '*.m4v' -o -name '*.mp3' -o -name '*.wav' -o -name '*.ogg' \
-            -o -name '*.pdf' -o -name '*.zip' -o -name '*.gz' \) -delete || true
-          find "$SITE" -type f -name '*.wasm' -delete || true
-
-          # Then trim the biggest remaining files until the copy fits, never
-          # touching the code that makes the app work.
-          biggest() {
-            find "$SITE" -type f ! -name '*.html' ! -name '*.js' ! -name '*.css' \
-              ! -name '*.json' -printf '%s %p\n' 2>/dev/null \
-              | awk 'BEGIN{m=0; f=""} { if ($1+0 > m) { m=$1+0; f=$0 } } END { if (f != "") print substr(f, index(f, " ") + 1) }'
-          }
-          while [ "$(du -sm "$SITE" | cut -f1)" -gt 45 ]; do
-            big=$(biggest)
-            [ -n "$big" ] || break
-            rm -f "$big"
-          done
+          # The full static build is 667 MB: /agente alone is 234 MB and
+          # /ferramentas 271 MB, because those pages inline media. The offline
+          # copy keeps the pages people open first and the assets they need,
+          # and skips the heavy sections, which need a connection anyway.
+          rsync -a --max-size=3M \
+            --exclude '/agente/' --exclude '/ferramentas/' --exclude '/jornal/' \
+            --exclude '/media/' --exclude '/videos/' --exclude '/municipio/' \
+            --exclude '/pessoa/' --exclude '/legacy/' \
+            .output/public/ "$SITE/"
+          find "$SITE" -type f \( -name '*.pdf' -o -name '*.wasm' -o -name '*.zip' \
+            -o -name '*.gz' -o -name 'part[0-9]*' \) -delete || true
 
           size_mb=$(du -sm "$SITE" | cut -f1)
           echo "offline copy: ${size_mb} MB, pages: $(find "$SITE" -name index.html | wc -l)"
-          find "$SITE" -type f -printf '%s %p\n' | sort -rn | head -5 || true
-          if [ "$size_mb" -gt 50 ]; then
+          if [ "$size_mb" -gt 60 ]; then
             echo "cópia offline com ${size_mb} MB, acima do teto: o APK sai sem ela" >&2
             rm -rf "$SITE"
           fi
