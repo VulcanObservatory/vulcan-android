@@ -41,46 +41,52 @@ jobs:
 
       - name: Build the site and embed it (offline copy)
         # The app opens vulcao.org live; this copy is what it shows when there
-        # is no connection. If the site build fails, the app still builds, just
-        # without the offline copy.
+        # is no connection. If the site build fails or the copy is too heavy,
+        # the app still builds, just without the offline copy.
         continue-on-error: true
         run: |
-          set -euo pipefail
+          set -uo pipefail
           git clone --depth 1 --branch master https://github.com/VulcanObservatory/Vulcan-Observatory.git /tmp/site-src
           cd /tmp/site-src
           corepack enable
           corepack prepare pnpm@latest --activate
-          pnpm install --frozen-lockfile
-          NUXT_APP_BASE_URL=/ pnpm generate
-          test -f .output/public/index.html
+          pnpm install --frozen-lockfile || exit 1
+          NUXT_APP_BASE_URL=/ pnpm generate || exit 1
+          test -f .output/public/index.html || exit 1
+
           SITE="$GITHUB_WORKSPACE/app/src/main/assets/site"
           rm -rf "$SITE"
           mkdir -p "$SITE"
           cp -R .output/public/. "$SITE/"
-          # The offline copy carries text, layout and images. Video and audio
-          # need a connection anyway, and shipping them would take the APK past
-          # 300 MB, so they are pruned, then anything else over 2 MB.
+
           # Media and editions are dropped: video, audio, the Jornal PDFs (95 MB
-          # on their own) and zips all need a connection to be worth anything.
+          # on their own) and archives all need a connection to be worth anything.
           find "$SITE" -type f \( -name '*.mp4' -o -name '*.webm' -o -name '*.mov' \
             -o -name '*.m4v' -o -name '*.mp3' -o -name '*.wav' -o -name '*.ogg' \
-            -o -name '*.pdf' -o -name '*.zip' -o -name '*.gz' \) -delete
+            -o -name '*.pdf' -o -name '*.zip' -o -name '*.gz' \) -delete || true
+          find "$SITE" -type f -name '*.wasm' -delete || true
+
           # Then trim the biggest remaining files until the copy fits, never
           # touching the code that makes the app work.
-          while [ "$(du -sm "$SITE" | cut -f1)" -gt 60 ]; do
-            big=$(find "$SITE" -type f ! -name '*.html' ! -name '*.js' ! -name '*.css' \
-              ! -name '*.json' -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)
+          biggest() {
+            find "$SITE" -type f ! -name '*.html' ! -name '*.js' ! -name '*.css' \
+              ! -name '*.json' -printf '%s %p\n' 2>/dev/null \
+              | awk 'BEGIN{m=0; f=""} { if ($1+0 > m) { m=$1+0; f=$0 } } END { if (f != "") print substr(f, index(f, " ") + 1) }'
+          }
+          while [ "$(du -sm "$SITE" | cut -f1)" -gt 45 ]; do
+            big=$(biggest)
             [ -n "$big" ] || break
             rm -f "$big"
           done
-          du -sh "$SITE"
-          echo "pages: $(find "$SITE" -name index.html | wc -l)"
+
           size_mb=$(du -sm "$SITE" | cut -f1)
-          echo "offline copy: ${size_mb} MB"
-          if [ "$size_mb" -gt 80 ]; then
-            echo "offline copy is ${size_mb} MB, too large to embed" >&2
-            exit 1
+          echo "offline copy: ${size_mb} MB, pages: $(find "$SITE" -name index.html | wc -l)"
+          find "$SITE" -type f -printf '%s %p\n' | sort -rn | head -5 || true
+          if [ "$size_mb" -gt 50 ]; then
+            echo "cópia offline com ${size_mb} MB, acima do teto: o APK sai sem ela" >&2
+            rm -rf "$SITE"
           fi
+          exit 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
