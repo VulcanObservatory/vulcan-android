@@ -119,6 +119,64 @@ jobs:
           if-no-files-found: error
           path: app/build/outputs/bundle/release/*.aab
 
+  emulator:
+    name: Emulator — install + open (non-blocking)
+    # Real install check: the APK is installed on a fresh emulator and opened.
+    # continue-on-error keeps this from blocking the build; the screenshots are
+    # the evidence of what the app actually shows, online and offline.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: build
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the built APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: android-universal-apk
+          path: dist
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and open the app
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r dist/release/app-release.apk
+            adb shell pm list packages | grep org.vulcao.app
+            adb shell am start -W -n org.vulcao.app/.MainActivity
+            sleep 20
+            adb shell dumpsys activity activities | grep -i mResumedActivity || true
+            adb exec-out screencap -p > emulator-online.png
+            adb shell svc wifi disable || true
+            adb shell svc data disable || true
+            adb shell am force-stop org.vulcao.app
+            adb shell am start -W -n org.vulcao.app/.MainActivity
+            sleep 15
+            adb exec-out screencap -p > emulator-offline.png
+
+      - name: Upload the emulator screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screenshots
+          path: emulator-*.png
+          if-no-files-found: warn
+
+
   publish:
     name: Publish APK + AAB to the master repo
     # Actions artifacts are always zip-wrapped on download. This job re-publishes
